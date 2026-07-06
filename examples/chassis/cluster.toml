@@ -1,0 +1,60 @@
+# Fictional chassis-domain FlexRay cluster. Values are typical of a 10 Mbit/s, 5 ms
+# design; none of them come from a production vehicle.
+
+[cluster]
+name = "chassis"
+protocol = "2.1"
+channels = ["A", "B"]
+bit_rate_mbps = 10.0
+macrotick_us = 1.0
+cycle_us = 5000
+tss_bits = 11
+action_point_offset_mt = 3
+minislot_mt = 6
+minislot_action_point_offset_mt = 2
+dynamic_slot_idle_phase = 1
+symbol_window_mt = 13
+nit_mt = 100
+assumed_precision_us = 1.5
+max_propagation_delay_us = 1.2
+static_payload_bytes = "auto"
+static_slots = "auto"
+spare_static_slots_percent = 20
+sync_lead_us = 200
+message_buffers_per_node = 128
+
+[[node]]
+name = "VCU"
+channels = ["A", "B"]
+sync = true
+
+[[node]]
+name = "ESC"
+channels = ["A", "B"]
+sync = true
+
+[[node]]
+name = "EPS"
+channels = ["A", "B"]
+sync = true
+
+[[node]]
+name = "GW"
+channels = ["A", "B"]
+sync = true
+
+[[node]]
+name = "DMP"
+channels = ["A", "B"]
+
+[[node]]
+name = "RDR"
+channels = ["A"]
+
+[[node]]
+name = "CAM"
+channels = ["A"]
+
+[[node]]
+name = "ARS"
+channels = ["B"]
