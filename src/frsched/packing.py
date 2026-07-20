@@ -104,8 +104,12 @@ class StaticFrame:
 
     @property
     def label(self) -> str:
-        return "+".join(pdu.message if pdu.fragments == 1 else
-                        f"{pdu.message}[{pdu.fragment + 1}/{pdu.fragments}]" for pdu in self.pdus)
+        return "+".join(
+            pdu.message
+            if pdu.fragments == 1
+            else f"{pdu.message}[{pdu.fragment + 1}/{pdu.fragments}]"
+            for pdu in self.pdus
+        )
 
 
 def pack(requirements: list[Requirement], payload_bytes: int) -> list[StaticFrame]:
@@ -127,8 +131,13 @@ def pack(requirements: list[Requirement], payload_bytes: int) -> list[StaticFram
             for index in range(count):
                 length = min(payload_bytes, message.size_bytes - index * payload_bytes)
                 frame = StaticFrame(
-                    message.sender, message.channels, item.repetition, item.max_interval_us,
-                    payload_bytes, [Pdu(message.name, 0, length, index, count)], message.name,
+                    message.sender,
+                    message.channels,
+                    item.repetition,
+                    item.max_interval_us,
+                    payload_bytes,
+                    [Pdu(message.name, 0, length, index, count)],
+                    message.name,
                 )
                 frames.append(frame)
             continue
@@ -143,8 +152,9 @@ def pack(requirements: list[Requirement], payload_bytes: int) -> list[StaticFram
         for item in members:
             target = next((f for f in opened if f.free_bytes >= item.message.size_bytes), None)
             if target is None:
-                target = StaticFrame(sender, channels, repetition, item.max_interval_us,
-                                     payload_bytes)
+                target = StaticFrame(
+                    sender, channels, repetition, item.max_interval_us, payload_bytes
+                )
                 opened.append(target)
             target.pdus.append(Pdu(item.message.name, target.used_bytes, item.message.size_bytes))
             target.max_interval_us = min(target.max_interval_us, item.max_interval_us)

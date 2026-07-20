@@ -16,7 +16,7 @@ def _channels(value: Any, where: str) -> tuple[str, ...]:
     if isinstance(value, str):
         value = list(value)
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ConfigError(f"{where}: channels must be a list such as [\"A\", \"B\"]")
+        raise ConfigError(f'{where}: channels must be a list such as ["A", "B"]')
     return tuple(sorted(item.upper() for item in value))
 
 

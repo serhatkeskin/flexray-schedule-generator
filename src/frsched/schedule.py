@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 
@@ -45,15 +46,26 @@ class StaticTiming:
 
 @dataclass(frozen=True)
 class SweepPoint:
+    """One candidate gPayloadLengthStatic and what it costs."""
+
     payload_bytes: int
     static_slot_mt: int
-    frames: int
-    slots_used: int
-    static_slots: int
-    static_segment_us: float
-    minislots: int
-    feasible: bool
+    frames: int = 0
+    slots_owned: int = 0
+    highest_slot: int = 0
+    static_slots: int = 0
+    minislots: int = 0
+    feasible: bool = False
     reason: str = ""
+
+    @property
+    def static_segment_mt(self) -> int:
+        return self.static_slots * self.static_slot_mt
+
+    @property
+    def owned_mt(self) -> int:
+        """Static time per cycle taken by owned slots: data, null or sync frames every cycle."""
+        return self.slots_owned * self.static_slot_mt
 
 
 @dataclass
@@ -64,7 +76,8 @@ class Schedule:
     frames: list[StaticFrame]
     triggerings: list[Triggering]
     key_slots: dict[str, int]
-    slots_used: int
+    slots_used: int  # highest static slot ID in use
+    slots_owned: int  # static slots with an owner on any channel
     static_timing: dict[str, StaticTiming]
     dynamic_frames: list[DynamicFrame]
     dynamic_timing: list[DynamicTiming]
@@ -88,8 +101,11 @@ class Schedule:
 
     @property
     def deadline_misses(self) -> list[str]:
-        misses = [t.message for t in self.static_timing.values()
-                  if not (t.meets_deadline and t.meets_rate)]
+        misses = [
+            t.message
+            for t in self.static_timing.values()
+            if not (t.meets_deadline and t.meets_rate)
+        ]
         misses += sorted({t.message for t in self.dynamic_timing if not t.meets_deadline})
         return misses
 
@@ -130,10 +146,11 @@ def _plan(cluster: Cluster, static: list[Message], dynamic: list[Message], paylo
         cycle_us=cluster.cycle_us,
         slot_us=slot_us,
     )
-    used = grid.highest_used
     if cluster.static_slots is None:
-        slots = max(2, math.ceil(used * (1 + cluster.spare_static_slots_percent / 100)))
-        slots = min(slots, limit)
+        # Spare slots for later ECUs or PDUs are counted on the slots actually owned; free
+        # slots between owned ones (spacing for sub-cycle PDUs) already count as spare.
+        spare = math.ceil(grid.owned * (1 + cluster.spare_static_slots_percent / 100))
+        slots = min(max(2, grid.highest_used, spare), limit)
     else:
         slots = cluster.static_slots
     layout = build_layout(cluster, payload, slots)
@@ -152,7 +169,9 @@ def _plan(cluster: Cluster, static: list[Message], dynamic: list[Message], paylo
     return _Plan(layout, frames, triggerings, key_slots, grid)
 
 
-def _static_timing(cluster: Cluster, plan: _Plan, messages: list[Message]) -> dict[str, StaticTiming]:
+def _static_timing(
+    cluster: Cluster, plan: _Plan, messages: list[Message]
+) -> dict[str, StaticTiming]:
     layout = plan.layout
     frame_us = cluster.frame_us(layout.static_payload_bytes)
     by_message: dict[str, list[Triggering]] = {}
@@ -166,7 +185,7 @@ def _static_timing(cluster: Cluster, plan: _Plan, messages: list[Message]) -> di
         first = trigs[0]
         if plan.frames[first.frame].sub_cycle:
             points = [layout.static_action_point_us(s) for s in slots]
-            gaps = [b - a for a, b in zip(points, points[1:], strict=False)]
+            gaps = [b - a for a, b in itertools.pairwise(points)]
             gaps.append(cluster.cycle_us - (points[-1] - points[0]))
             interval = max(gaps)
             train = 0.0
@@ -179,8 +198,16 @@ def _static_timing(cluster: Cluster, plan: _Plan, messages: list[Message]) -> di
         else:
             response = interval + train + frame_us
         result[message.name] = StaticTiming(
-            message.name, slots, first.base_cycle, first.repetition, interval, train, response,
-            message.period_us, message.deadline_us, message.producer,
+            message.name,
+            slots,
+            first.base_cycle,
+            first.repetition,
+            interval,
+            train,
+            response,
+            message.period_us,
+            message.deadline_us,
+            message.producer,
         )
     return result
 
@@ -199,28 +226,34 @@ def generate(cluster: Cluster, messages: list[Message]) -> Schedule:
         candidates = list(range(2, min(254, largest + largest % 2) + 1, 2))
 
     sweep: list[SweepPoint] = []
-    best: tuple[float, int, _Plan] | None = None
+    best: tuple[tuple[int, int, int], _Plan] | None = None
     for payload in candidates:
         slot_mt = cluster.static_slot_mt(payload)
         try:
             plan = _plan(cluster, static, dynamic, payload)
         except (ScheduleError, ConfigError) as error:
-            sweep.append(SweepPoint(payload, slot_mt, 0, 0, 0, 0.0, 0, False, str(error)))
+            sweep.append(SweepPoint(payload, slot_mt, reason=str(error)))
             continue
-        layout = plan.layout
-        segment_us = layout.static_segment_mt * cluster.macrotick_us
-        sweep.append(SweepPoint(
-            payload, slot_mt, len(plan.frames), plan.grid.highest_used, layout.static_slots,
-            segment_us, layout.minislots, True,
-        ))
-        # Shortest static segment leaves the most room for the dynamic segment.
-        score = (plan.grid.highest_used * slot_mt, payload)
-        if best is None or score < best[:2]:
-            best = (score[0], score[1], plan)
+        point = SweepPoint(
+            payload,
+            slot_mt,
+            len(plan.frames),
+            plan.grid.owned,
+            plan.grid.highest_used,
+            plan.layout.static_slots,
+            plan.layout.minislots,
+            True,
+        )
+        sweep.append(point)
+        # Shortest static segment leaves the most room for the dynamic segment; among equal
+        # segments, fewer owned slots mean fewer null frames and more slots to grow into.
+        score = (point.static_segment_mt, point.owned_mt, payload)
+        if best is None or score < best[0]:
+            best = (score, plan)
     if best is None:
         reasons = sorted({point.reason for point in sweep})
         raise ScheduleError("no feasible schedule: " + "; ".join(reasons[:3]))
-    plan = best[2]
+    plan = best[1]
     layout = plan.layout
 
     dynamic_frames = assign_frame_ids(dynamic, cluster, layout) if dynamic else []
@@ -233,6 +266,7 @@ def generate(cluster: Cluster, messages: list[Message]) -> Schedule:
         triggerings=plan.triggerings,
         key_slots=plan.key_slots,
         slots_used=plan.grid.highest_used,
+        slots_owned=plan.grid.owned,
         static_timing=_static_timing(cluster, plan, static),
         dynamic_frames=dynamic_frames,
         dynamic_timing=dynamic_timing,
@@ -272,10 +306,10 @@ def _schedule_warnings(schedule: Schedule) -> list[str]:
                 f"{node} needs {count} transmit buffers, more than the "
                 f"{cluster.message_buffers_per_node} its controller provides"
             )
-    for timing in schedule.dynamic_timing:
-        if timing.response_us > schedule.message(timing.message).period_us:
+    for dyn in schedule.dynamic_timing:
+        if dyn.response_us > schedule.message(dyn.message).period_us:
             notes.append(
-                f"{timing.message} on {timing.channel}: response bound exceeds the minimum "
+                f"{dyn.message} on {dyn.channel}: response bound exceeds the minimum "
                 "inter-arrival time, so a non-queued buffer may lose updates"
             )
     return notes

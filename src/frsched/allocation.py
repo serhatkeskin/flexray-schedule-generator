@@ -101,7 +101,8 @@ class SlotGrid:
 
     def preference(self, node: str, channels: tuple[str, ...]) -> list[int]:
         """Slots to try: ones this node already uses (fullest first), then fresh ones."""
-        shared, fresh = [], []
+        shared: list[int] = []
+        fresh: list[int] = []
         for slot in range(1, self.slots + 1):
             if not self.allowed(slot, node, channels):
                 continue
@@ -109,6 +110,15 @@ class SlotGrid:
             (shared if owned else fresh).append(slot)
         shared.sort(key=lambda slot: (-self.used_cells(slot, channels), slot))
         return shared + fresh
+
+    @property
+    def owned(self) -> int:
+        """Slots with an owner on at least one channel."""
+        return sum(
+            1
+            for slot in range(1, self.slots + 1)
+            if any(self.owners[ch][slot] for ch in self.channels)
+        )
 
     @property
     def highest_used(self) -> int:
@@ -120,7 +130,11 @@ class SlotGrid:
 
 
 def _place_sub_cycle(
-    grid: SlotGrid, frame: StaticFrame, cycle_us: float, slot_us: float, index: int,
+    grid: SlotGrid,
+    frame: StaticFrame,
+    cycle_us: float,
+    slot_us: float,
+    index: int,
     max_per_cycle: int,
 ) -> list[Triggering]:
     """Choose k slots per cycle so every gap, including the wrap into the next cycle, is short.
@@ -136,7 +150,8 @@ def _place_sub_cycle(
             f"segment spanning at least {span} slots of {slot_us:.0f} us"
         )
     free = [
-        slot for slot in range(1, grid.slots + 1)
+        slot
+        for slot in range(1, grid.slots + 1)
         if grid.fits(slot, FULL, frame.sender, frame.channels)
     ]
     k_min = 1 + math.ceil(span / step) if span else 1
@@ -170,7 +185,7 @@ def _consecutive(slots: list[int], need: int) -> list[int] | None:
     ordered = sorted(slots)
     for i in range(len(ordered) - need + 1):
         if ordered[i + need - 1] - ordered[i] == need - 1:
-            return ordered[i:i + need]
+            return ordered[i : i + need]
     return None
 
 
@@ -211,10 +226,15 @@ def allocate(
         else:
             groups.setdefault(frame.group, []).append(index)
     units = singles + list(groups.values())
-    units.sort(key=lambda unit: (
-        frames[unit[0]].repetition, -len(unit), -frames[unit[0]].used_bytes,
-        frames[unit[0]].sender, frames[unit[0]].label,
-    ))
+    units.sort(
+        key=lambda unit: (
+            frames[unit[0]].repetition,
+            -len(unit),
+            -frames[unit[0]].used_bytes,
+            frames[unit[0]].sender,
+            frames[unit[0]].label,
+        )
+    )
 
     for unit in units:
         first = frames[unit[0]]
@@ -240,8 +260,15 @@ def allocate(
     # Frames in a node's key slot carry the sync bit; cycles of the key slot without data
     # still carry a sync null frame.
     triggerings = [
-        Triggering(t.slot, t.base_cycle, t.repetition, t.channels, t.sender, t.frame,
-                   sync=grid.key_slots.get(t.sender) == t.slot)
+        Triggering(
+            t.slot,
+            t.base_cycle,
+            t.repetition,
+            t.channels,
+            t.sender,
+            t.frame,
+            sync=grid.key_slots.get(t.sender) == t.slot,
+        )
         for t in triggerings
     ]
     triggerings.sort(key=lambda t: (t.slot, t.base_cycle, t.repetition, t.frame))

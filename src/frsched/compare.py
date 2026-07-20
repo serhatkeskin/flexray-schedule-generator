@@ -26,8 +26,11 @@ def compare(schedule: Schedule, buses: Sequence[Bus] = DEFAULT_BUSES) -> list[Co
         load = bus_load(schedule.messages, bus)
         oversized = sum(1 for m in schedule.messages if m.size_bytes > bus.max_payload)
         note = f"{oversized} PDUs split into several frames" if oversized else ""
-        rows.append(Comparison(bus.name, load.load, load.efficiency,
-                               load.payload_bytes_per_s * 8 / 1000, note))
+        rows.append(
+            Comparison(
+                bus.name, load.load, load.efficiency, load.payload_bytes_per_s * 8 / 1000, note
+            )
+        )
 
     cluster = schedule.cluster
     frame_bits = cluster.frame_bits(schedule.layout.static_payload_bytes)
@@ -35,13 +38,17 @@ def compare(schedule: Schedule, buses: Sequence[Bus] = DEFAULT_BUSES) -> list[Co
         wire = channel.cells_busy / CYCLE_COUNT * frame_bits / (cluster.cycle_us * 1e-6)
         for frame in schedule.dynamic_frames:
             if channel.channel in frame.message.channels:
-                wire += cluster.frame_bits(frame.message.size_bytes) / (frame.message.period_us * 1e-6)
+                wire += cluster.frame_bits(frame.message.size_bytes) / (
+                    frame.message.period_us * 1e-6
+                )
         payload_bits = channel.payload_bytes_per_s * 8
-        rows.append(Comparison(
-            f"FlexRay {cluster.bit_rate_mbps:g}M ch {channel.channel}",
-            channel.load,
-            payload_bits / wire if wire else 0.0,
-            payload_bits / 1000,
-            "null frames in owned slots count as busy" if cluster.protocol == "2.1" else "",
-        ))
+        rows.append(
+            Comparison(
+                f"FlexRay {cluster.bit_rate_mbps:g}M ch {channel.channel}",
+                channel.load,
+                payload_bits / wire if wire else 0.0,
+                payload_bits / 1000,
+                "null frames in owned slots count as busy" if cluster.protocol == "2.1" else "",
+            )
+        )
     return rows

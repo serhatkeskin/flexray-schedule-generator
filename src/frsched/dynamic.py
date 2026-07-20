@@ -90,7 +90,9 @@ def assign_frame_ids(
     return frames
 
 
-def latest_tx_per_node(frames: list[DynamicFrame], cluster: Cluster, minislots: int) -> dict[str, int]:
+def latest_tx_per_node(
+    frames: list[DynamicFrame], cluster: Cluster, minislots: int
+) -> dict[str, int]:
     longest: dict[str, int] = {}
     for frame in frames:
         longest[frame.sender] = max(longest.get(frame.sender, 0), frame.message.size_bytes)
@@ -155,8 +157,15 @@ def analyse(
                 )
             results.append(
                 DynamicTiming(
-                    frame.frame_id, frame.message.name, channel, position, latest_position,
-                    node_latest, displaced, response, deadline,
+                    frame.frame_id,
+                    frame.message.name,
+                    channel,
+                    position,
+                    latest_position,
+                    node_latest,
+                    displaced,
+                    response,
+                    deadline,
                 )
             )
             done.append((frame, response))

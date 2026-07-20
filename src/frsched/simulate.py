@@ -17,6 +17,7 @@ the counter has not passed the sender's pLatestTx, otherwise it is displaced.
 from __future__ import annotations
 
 import bisect
+import itertools
 import random
 from collections import deque
 from dataclasses import dataclass
@@ -64,8 +65,11 @@ class _Samples:
 def _static_samples(schedule: Schedule, name: str, cycles: int) -> _Samples:
     layout, cluster = schedule.layout, schedule.cluster
     frame_us = cluster.frame_us(layout.static_payload_bytes)
-    trigs = [t for t in schedule.triggerings
-             if any(p.message == name for p in schedule.frames[t.frame].pdus)]
+    trigs = [
+        t
+        for t in schedule.triggerings
+        if any(p.message == name for p in schedule.frames[t.frame].pdus)
+    ]
     sub_cycle = schedule.frames[trigs[0].frame].sub_cycle
     first: list[float] = []
     last: list[float] = []
@@ -73,8 +77,9 @@ def _static_samples(schedule: Schedule, name: str, cycles: int) -> _Samples:
         active = [t for t in trigs if (n % CYCLE_COUNT) % t.repetition == t.base_cycle]
         if not active:
             continue
-        points = sorted(n * cluster.cycle_us + layout.static_action_point_us(t.slot)
-                        for t in active)
+        points = sorted(
+            n * cluster.cycle_us + layout.static_action_point_us(t.slot) for t in active
+        )
         if sub_cycle:
             first += points
             last += points
@@ -117,11 +122,18 @@ def simulate_static(
                 lost += 1
             else:
                 latencies.append(samples.complete[j] - write)
-        observations.append(Observation(
-            message.name, message.channels[0], "static", len(latencies),
-            max(latencies, default=0.0), schedule.static_timing[message.name].response_us,
-            lost, torn,
-        ))
+        observations.append(
+            Observation(
+                message.name,
+                message.channels[0],
+                "static",
+                len(latencies),
+                max(latencies, default=0.0),
+                schedule.static_timing[message.name].response_us,
+                lost,
+                torn,
+            )
+        )
     return observations
 
 
@@ -134,19 +146,21 @@ def simulate_dynamic(
     cluster, layout = schedule.cluster, schedule.layout
     horizon = (cycles - 3) * cluster.cycle_us
     releases: dict[str, list[float]] = {}
-    for frame in schedule.dynamic_frames:
-        period = frame.message.period_us
+    for dynamic_frame in schedule.dynamic_frames:
+        period = dynamic_frame.message.period_us
         t = 0.0 if mode == "adversarial" else rng.uniform(0, period)
         times = []
         while t < horizon:
             times.append(t)
             t += period if mode == "adversarial" else period + rng.expovariate(2 / period)
-        releases[frame.message.name] = times
+        releases[dynamic_frame.message.name] = times
 
     observations = []
     for channel in cluster.channels:
-        frames = sorted((f for f in schedule.dynamic_frames if channel in f.message.channels),
-                        key=lambda f: f.frame_id)
+        frames = sorted(
+            (f for f in schedule.dynamic_frames if channel in f.message.channels),
+            key=lambda f: f.frame_id,
+        )
         if not frames:
             continue
         by_id = {f.frame_id: f for f in frames}
@@ -164,7 +178,8 @@ def simulate_dynamic(
                 name = frame.message.name
                 reachable = counter <= layout.minislots
                 decision = n * cluster.cycle_us + layout.minislot_action_point_us(
-                    min(counter, layout.minislots))
+                    min(counter, layout.minislots)
+                )
                 while source[name] and source[name][0] < decision:
                     waiting[name].append(source[name].popleft())
                 if not waiting[name]:
@@ -178,10 +193,17 @@ def simulate_dynamic(
         bounds = {t.message: t.response_us for t in schedule.dynamic_timing if t.channel == channel}
         for frame in frames:
             name = frame.message.name
-            observations.append(Observation(
-                name, channel, "dynamic", len(latencies[name]), max(latencies[name], default=0.0),
-                bounds[name], displacements=displaced[name],
-            ))
+            observations.append(
+                Observation(
+                    name,
+                    channel,
+                    "dynamic",
+                    len(latencies[name]),
+                    max(latencies[name], default=0.0),
+                    bounds[name],
+                    displacements=displaced[name],
+                )
+            )
     return observations
 
 
@@ -230,13 +252,17 @@ def transmissions(schedule: Schedule, cycles: int = CYCLE_COUNT) -> list[Transmi
             counter = 1
             for frame_id in range(layout.first_dynamic_slot, max(by_id, default=0) + 1):
                 frame = by_id.get(frame_id)
-                if (frame is None or ch not in frame.message.channels
-                        or counter > schedule.latest_tx[frame.sender]):
+                if (
+                    frame is None
+                    or ch not in frame.message.channels
+                    or counter > schedule.latest_tx[frame.sender]
+                ):
                     counter += 1
                     continue
                 start = cycle_start + layout.minislot_action_point_us(counter)
-                out.append(Transmission(ch, start, start + frame.frame_us, frame.frame_id,
-                                        frame.sender))
+                out.append(
+                    Transmission(ch, start, start + frame.frame_us, frame.frame_id, frame.sender)
+                )
                 counter += frame.minislots
     return out
 
@@ -247,9 +273,11 @@ def check_wire(schedule: Schedule, cycles: int = CYCLE_COUNT) -> int:
     frames = transmissions(schedule, cycles)
     for ch in cluster.channels:
         on_channel = sorted((t for t in frames if t.channel == ch), key=lambda t: t.start_us)
-        for a, b in zip(on_channel, on_channel[1:], strict=False):
+        for a, b in itertools.pairwise(on_channel):
             if b.start_us < a.end_us:
-                raise AssertionError(f"{ch}: frame in slot {b.slot} starts before slot {a.slot} ends")
+                raise AssertionError(
+                    f"{ch}: frame in slot {b.slot} starts before slot {a.slot} ends"
+                )
     for t in frames:
         offset = t.start_us % cluster.cycle_us
         end = t.end_us - (t.start_us - offset)
@@ -258,5 +286,7 @@ def check_wire(schedule: Schedule, cycles: int = CYCLE_COUNT) -> int:
         else:
             slot_end = layout.symbol_window_start_us
         if end > slot_end + 1e-9:
-            raise AssertionError(f"{t.channel}: frame in slot {t.slot} overruns its slot or segment")
+            raise AssertionError(
+                f"{t.channel}: frame in slot {t.slot} overruns its slot or segment"
+            )
     return len(frames)

@@ -253,9 +253,7 @@ class Cluster:
                 2 <= self.static_slots <= C_STATIC_SLOT_ID_MAX,
                 "gNumberOfStaticSlots outside 2..1023",
             )
-        need(
-            0 <= self.spare_static_slots_percent <= 200, "spare static slots must be 0..200 %"
-        )
+        need(0 <= self.spare_static_slots_percent <= 200, "spare static slots must be 0..200 %")
 
         names = [node.name for node in self.nodes]
         need(len(names) == len(set(names)), "node names must be unique")
@@ -353,10 +351,7 @@ def build_layout(cluster: Cluster, static_payload_bytes: int, static_slots: int)
     if slot_mt > 661:
         raise ConfigError(f"gdStaticSlot {slot_mt} MT exceeds 661 MT")
     available = (
-        cluster.macro_per_cycle
-        - cluster.nit_mt
-        - static_slots * slot_mt
-        - cluster.symbol_window_mt
+        cluster.macro_per_cycle - cluster.nit_mt - static_slots * slot_mt - cluster.symbol_window_mt
     )
     if available < 0:
         raise ConfigError(
@@ -379,4 +374,6 @@ def build_layout(cluster: Cluster, static_payload_bytes: int, static_slots: int)
         raise ConfigError(
             f"gdNIT would grow to {nit} MT (limit 805): use a longer gdMinislot or a shorter cycle"
         )
-    return CycleLayout(cluster, static_payload_bytes, static_slots, slot_mt, difference, minislots, nit)
+    return CycleLayout(
+        cluster, static_payload_bytes, static_slots, slot_mt, difference, minislots, nit
+    )

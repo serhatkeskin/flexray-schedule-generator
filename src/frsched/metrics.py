@@ -57,7 +57,7 @@ def channel_loads(schedule: Schedule) -> list[ChannelLoad]:
     for channel in cluster.channels:
         owned: set[int] = set(schedule.key_slots.values())
         assigned = 0
-        busy_masks: dict[int, int] = {slot: (1 << CYCLE_COUNT) - 1 for slot in owned}
+        busy_masks: dict[int, int] = dict.fromkeys(owned, (1 << CYCLE_COUNT) - 1)
         payload = 0.0
         for trig in schedule.triggerings:
             if channel not in trig.channels:
@@ -79,18 +79,20 @@ def channel_loads(schedule: Schedule) -> list[ChannelLoad]:
             dynamic_busy += frame.frame_us * cluster.cycle_us / frame.message.period_us
             minislots += frame.minislots
             payload += frame.message.size_bytes / (frame.message.period_us * 1e-6)
-        loads.append(ChannelLoad(
-            channel=channel,
-            static_slots=layout.static_slots,
-            slots_in_use=len(owned),
-            cells_assigned=assigned,
-            cells_busy=busy,
-            payload_bytes_per_s=payload,
-            static_busy_us=busy / CYCLE_COUNT * frame_us,
-            dynamic_busy_us=dynamic_busy,
-            dynamic_minislots_worst=minislots,
-            cycle_us=cluster.cycle_us,
-        ))
+        loads.append(
+            ChannelLoad(
+                channel=channel,
+                static_slots=layout.static_slots,
+                slots_in_use=len(owned),
+                cells_assigned=assigned,
+                cells_busy=busy,
+                payload_bytes_per_s=payload,
+                static_busy_us=busy / CYCLE_COUNT * frame_us,
+                dynamic_busy_us=dynamic_busy,
+                dynamic_minislots_worst=minislots,
+                cycle_us=cluster.cycle_us,
+            )
+        )
     return loads
 
 
@@ -99,25 +101,32 @@ def node_usage(schedule: Schedule) -> list[NodeUsage]:
     usage = []
     for node in cluster.nodes:
         slots = {
-            ch: len({t.slot for t in schedule.triggerings if t.sender == node.name and ch in t.channels}
-                    | ({schedule.key_slots[node.name]} if node.name in schedule.key_slots else set()))
+            ch: len(
+                {t.slot for t in schedule.triggerings if t.sender == node.name and ch in t.channels}
+                | ({schedule.key_slots[node.name]} if node.name in schedule.key_slots else set())
+            )
             for ch in cluster.channels
         }
         trigs = [t for t in schedule.triggerings if t.sender == node.name]
         dyn = [f for f in schedule.dynamic_frames if f.sender == node.name]
         payload = sum(
-            schedule.frames[t.frame].used_bytes * len(t.channels) * len(t.cycles())
+            schedule.frames[t.frame].used_bytes
+            * len(t.channels)
+            * len(t.cycles())
             / (CYCLE_COUNT * cluster.cycle_us * 1e-6)
             for t in trigs
         ) + sum(
             f.message.size_bytes * len(f.message.channels) / (f.message.period_us * 1e-6)
             for f in dyn
         )
-        usage.append(NodeUsage(
-            node=node.name,
-            static_slots=slots,
-            triggerings=len(trigs) + len(dyn),
-            tx_buffers=sum(len(t.channels) for t in trigs) + sum(len(f.message.channels) for f in dyn),
-            payload_bytes_per_s=payload,
-        ))
+        usage.append(
+            NodeUsage(
+                node=node.name,
+                static_slots=slots,
+                triggerings=len(trigs) + len(dyn),
+                tx_buffers=sum(len(t.channels) for t in trigs)
+                + sum(len(f.message.channels) for f in dyn),
+                payload_bytes_per_s=payload,
+            )
+        )
     return usage
