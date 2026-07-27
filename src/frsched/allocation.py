@@ -180,6 +180,38 @@ def _place_sub_cycle(
     )
 
 
+def _choose(
+    grid: SlotGrid, frame: StaticFrame, r: int, need: int
+) -> tuple[int, list[int]] | None:
+    """Base cycle and slots for ``need`` frames of one unit (a frame or a fragment train).
+
+    A single frame takes the first slot in preference order (partly used before fresh) that
+    has any free base cycle, so a slot fills up before a new one opens. A fragment train
+    needs ``need`` slots with one common base cycle and prefers consecutive slots that
+    reuse already owned ones.
+    """
+    candidates = grid.preference(frame.sender, frame.channels)
+    if need == 1:
+        for slot in candidates:
+            for base in range(r):
+                if grid.fits(slot, MASKS[(r, base)], frame.sender, frame.channels):
+                    return base, [slot]
+        return None
+    best: tuple[tuple[int, int, int], int, list[int]] | None = None
+    for base in range(r):
+        mask = MASKS[(r, base)]
+        fitting = [s for s in candidates if grid.fits(s, mask, frame.sender, frame.channels)]
+        if len(fitting) < need:
+            continue
+        run = _consecutive(fitting, need)
+        chosen = run or fitting[:need]
+        fresh = sum(1 for s in chosen if not any(grid.owners[ch][s] for ch in frame.channels))
+        score = (0 if run else 1, fresh, min(chosen))
+        if best is None or score < best[0]:
+            best = (score, base, chosen)
+    return None if best is None else (best[1], best[2])
+
+
 def _consecutive(slots: list[int], need: int) -> list[int] | None:
     """First run of ``need`` consecutive slot IDs, keeping fragment trains short."""
     ordered = sorted(slots)
@@ -238,25 +270,17 @@ def allocate(
 
     for unit in units:
         first = frames[unit[0]]
-        r, need = first.repetition, len(unit)
-        placed = False
-        candidates = grid.preference(first.sender, first.channels)
-        for base in range(r):
-            mask = MASKS[(r, base)]
-            fitting = [s for s in candidates if grid.fits(s, mask, first.sender, first.channels)]
-            if len(fitting) < need:
-                continue
-            chosen = _consecutive(fitting, need) or fitting[:need]
-            for index, slot in zip(unit, chosen, strict=True):
-                grid.take(slot, mask, first.sender, first.channels)
-                triggerings.append(Triggering(slot, base, r, first.channels, first.sender, index))
-            placed = True
-            break
-        if not placed:
+        r = first.repetition
+        choice = _choose(grid, first, r, len(unit))
+        if choice is None:
             raise ScheduleError(
                 f"{first.label}: no free slot for {first.sender} with repetition {r} "
                 f"in {slots} static slots"
             )
+        base, chosen = choice
+        for index, slot in zip(unit, chosen, strict=True):
+            grid.take(slot, MASKS[(r, base)], first.sender, first.channels)
+            triggerings.append(Triggering(slot, base, r, first.channels, first.sender, index))
     # Frames in a node's key slot carry the sync bit; cycles of the key slot without data
     # still carry a sync null frame.
     triggerings = [
