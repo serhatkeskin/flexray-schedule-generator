@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 import pytest
@@ -15,10 +16,23 @@ from frsched.packing import Pdu, ScheduleError, StaticFrame
 repetition = st.sampled_from(REPETITIONS)
 
 
-def frame(sender: str, r: int, channels: tuple[str, ...] = ("A",), size: int = 8,
-          group: str | None = None, interval: float = 0.0) -> StaticFrame:
-    return StaticFrame(sender, channels, r, interval or r * 5000.0, 16,
-                       [Pdu(f"{sender}-{r}-{size}", 0, size)], group)
+def frame(
+    sender: str,
+    r: int,
+    channels: tuple[str, ...] = ("A",),
+    size: int = 8,
+    group: str | None = None,
+    interval: float = 0.0,
+) -> StaticFrame:
+    return StaticFrame(
+        sender,
+        channels,
+        r,
+        interval or r * 5000.0,
+        16,
+        [Pdu(f"{sender}-{r}-{size}", 0, size)],
+        group,
+    )
 
 
 @given(r1=repetition, r2=repetition, data=st.data())
@@ -37,8 +51,15 @@ def test_cycle_mask_rejects_invalid_filters():
 
 
 def _place(frames, protocol="3.0", channels=("A",), slots=200, sync=()):
-    return allocate(frames, protocol=protocol, channels=channels, slots=slots, sync_nodes=sync,
-                    cycle_us=5000.0, slot_us=34.0)
+    return allocate(
+        frames,
+        protocol=protocol,
+        channels=channels,
+        slots=slots,
+        sync_nodes=sync,
+        cycle_us=5000.0,
+        slot_us=34.0,
+    )
 
 
 @settings(max_examples=60, deadline=None)
@@ -66,7 +87,8 @@ def test_single_owner_slots_reach_the_per_node_bound(entries):
 @given(
     st.lists(
         st.tuples(st.integers(0, 3), repetition, st.sampled_from([("A",), ("B",), ("A", "B")])),
-        min_size=1, max_size=50,
+        min_size=1,
+        max_size=50,
     ),
     st.sampled_from(["2.1", "3.0"]),
 )
@@ -111,7 +133,7 @@ def test_sub_cycle_slots_keep_every_gap_short(interval):
     target = frame("N", 0, interval=interval)
     triggerings, _, _ = _place([target], slots=148)
     points = sorted(t.slot * 34.0 for t in triggerings)
-    gaps = [b - a for a, b in zip(points, points[1:], strict=False)]
+    gaps = [b - a for a, b in itertools.pairwise(points)]
     gaps.append(5000.0 - (points[-1] - points[0]))
     assert max(gaps) <= interval
     # Fewest slots the 34 us grid allows: span the wrap gap in steps of at most the interval.

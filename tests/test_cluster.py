@@ -42,8 +42,12 @@ def test_odd_payload_rounds_up_to_whole_words():
 )
 def test_static_slot_matches_table_b12(rate, macrotick, apo, tss, payload, delay, slot):
     cluster = small_cluster(
-        bit_rate_mbps=rate, macrotick_us=macrotick, action_point_offset_mt=apo, tss_bits=tss,
-        min_propagation_delay_us=delay, max_propagation_delay_us=delay,
+        bit_rate_mbps=rate,
+        macrotick_us=macrotick,
+        action_point_offset_mt=apo,
+        tss_bits=tss,
+        min_propagation_delay_us=delay,
+        max_propagation_delay_us=delay,
     )
     assert cluster.static_slot_mt(payload) == slot
 
@@ -72,15 +76,21 @@ def test_lower_bounds_follow_constraints_11_to_20():
     assert cluster.minislot_min_mt == 3 + 5  # mAPO + ceil(4.5 / 0.9985)
     with pytest.raises(ConfigError, match="Constraint 14"):
         cluster.validate()
-    assert small_cluster(minislot_mt=3, minislot_action_point_offset_mt=1).dynamic_slot_idle_phase_min == 1
+    assert (
+        small_cluster(minislot_mt=3, minislot_action_point_offset_mt=1).dynamic_slot_idle_phase_min
+        == 1
+    )
 
 
 def test_layout_fills_the_cycle_exactly():
     cluster = small_cluster(symbol_window_mt=13, nit_mt=100)
     layout = build_layout(cluster, 16, 60)
     total = (
-        layout.static_segment_mt + layout.action_point_difference_mt
-        + layout.minislots * cluster.minislot_mt + cluster.symbol_window_mt + layout.nit_mt
+        layout.static_segment_mt
+        + layout.action_point_difference_mt
+        + layout.minislots * cluster.minislot_mt
+        + cluster.symbol_window_mt
+        + layout.nit_mt
     )
     assert total == cluster.macro_per_cycle  # Constraint 18
     assert cluster.nit_mt <= layout.nit_mt < cluster.nit_mt + cluster.minislot_mt
@@ -96,7 +106,7 @@ def test_layout_without_dynamic_segment_has_no_action_point_difference():
     assert layout.minislots == 0 or layout.action_point_difference_mt == 1
     with pytest.raises(ConfigError, match="no room"):
         build_layout(cluster, 16, slots + 1)
-    with pytest.raises(ConfigError, match="outside 2..1023"):
+    with pytest.raises(ConfigError, match=r"outside 2\.\.1023"):
         build_layout(cluster, 16, 1)
 
 

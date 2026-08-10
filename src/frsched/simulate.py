@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import bisect
 import itertools
+import math
 import random
 from collections import deque
 from dataclasses import dataclass
@@ -97,7 +98,11 @@ def simulate_static(
     cluster = schedule.cluster
     observations = []
     for message in schedule.static_messages:
-        samples = _static_samples(schedule, message.name, cycles)
+        # Slow PDUs (a 1 s odometer on a 5 ms cycle) need a longer replay to see several writes.
+        timing = schedule.static_timing[message.name]
+        span = max(message.period_us, timing.interval_us) * 4
+        horizon = max(cycles, math.ceil(span / cluster.cycle_us) + CYCLE_COUNT)
+        samples = _static_samples(schedule, message.name, horizon)
         if message.producer == "sync":
             writes = [t - cluster.sync_lead_us for t in samples.first]
         else:

@@ -180,9 +180,7 @@ def _place_sub_cycle(
     )
 
 
-def _choose(
-    grid: SlotGrid, frame: StaticFrame, r: int, need: int
-) -> tuple[int, list[int]] | None:
+def _choose(grid: SlotGrid, frame: StaticFrame, r: int, need: int) -> tuple[int, list[int]] | None:
     """Base cycle and slots for ``need`` frames of one unit (a frame or a fragment train).
 
     A single frame takes the first slot in preference order (partly used before fresh) that

@@ -50,6 +50,16 @@ def cluster_from_dict(data: dict[str, Any], source: str = "cluster") -> Cluster:
             table[key] = None
     if "channels" in table:
         table["channels"] = _channels(table["channels"], source)
+    for item in fields(Cluster):
+        if item.name not in table or item.name in ("channels", "nodes"):
+            continue
+        value = table[item.name]
+        numeric = isinstance(value, int | float) and not isinstance(value, bool)
+        if isinstance(item.default, int | float) or item.default is None:
+            if not (numeric or (value is None and item.default is None)):
+                raise ConfigError(f"{source}: {item.name} must be a number, not {value!r}")
+        elif not isinstance(value, str):
+            raise ConfigError(f"{source}: {item.name} must be text, not {value!r}")
     table.setdefault("name", Path(source).stem)
     try:
         cluster = Cluster(nodes=tuple(nodes), **table)
