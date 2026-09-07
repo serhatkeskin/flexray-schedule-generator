@@ -86,7 +86,7 @@ def schedule_matrix(schedule: Schedule, path: Path) -> None:
     for ax, ch in zip(axes, cluster.channels, strict=True):
         grid = [[0] * CYCLE_COUNT for _ in range(slots)]
         for (channel, slot), _ in owner.items():
-            if channel == ch and (cluster.protocol == "2.1" or slot in schedule.key_slots.values()):
+            if channel == ch:
                 grid[slot - 1] = [1] * CYCLE_COUNT
         for trig in schedule.triggerings:
             if ch in trig.channels:
@@ -126,7 +126,15 @@ def schedule_matrix(schedule: Schedule, path: Path) -> None:
     axes[0].set_yticklabels(labels, fontsize=5.6, family="monospace", color=MUTED)
     axes[0].set_ylabel("static slot  ·  owner (A | B where they differ)")
     legend = [Patch(color=c, label=label) for label, _, c in REPETITION_CLASSES]
-    legend += [Patch(color=NULL_FRAME, label="owned, null frame"), Patch(color=EMPTY, label="free")]
+    legend += [
+        Patch(
+            color=NULL_FRAME,
+            label="owned, null frame"
+            if cluster.protocol == "2.1"
+            else "used slot, no frame configured",
+        ),
+        Patch(color=EMPTY, label="free"),
+    ]
     fig.legend(
         handles=legend,
         loc="upper right",

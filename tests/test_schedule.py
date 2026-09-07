@@ -9,6 +9,7 @@ import pytest
 from frsched.cluster import CYCLE_COUNT
 from frsched.export import to_json
 from frsched.kmatrix import Message
+from frsched.metrics import channel_loads
 from frsched.packing import ScheduleError
 from frsched.schedule import generate
 from frsched.simulate import check_wire
@@ -63,6 +64,9 @@ def test_slot_multiplexing_never_needs_more_slots(chassis, chassis_cluster, chas
     assert v30.slots_owned <= chassis.slots_owned
     assert v30.deadline_misses == []
     check_wire(v30)
+    # Load under v3.0 counts every cycle of a used slot: an upper bound for any null-frame rule.
+    for load in channel_loads(v30):
+        assert load.cells_busy == load.slots_in_use * CYCLE_COUNT >= load.cells_assigned
 
 
 def test_fixed_parameters_are_respected(chassis_cluster, chassis_messages):

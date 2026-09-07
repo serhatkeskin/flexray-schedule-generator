@@ -92,8 +92,9 @@ lower bound ceil(sum 1/r); under v2.1 the bound holds per node. Both are Hypothe
 
 v2.1 section 9.3.2.1.1: in the static segment a node sends a frame or a null frame in every slot
 it owns, and "slot multiplexing is not allowed in the static segment". So under v2.1 an owned
-slot is busy in all 64 cycles. v3.0 allows different nodes in one slot in disjoint cycles; the
-tool assumes cycles nobody is configured for stay silent there. Key slots carry a sync frame
+slot is busy in all 64 cycles. v3.0 allows different nodes in one slot in disjoint cycles. The tool does not model which
+node, if any, sends a null frame in a cycle none of them is configured for; the load counts
+every cycle of a used slot as busy, which bounds the true figure from above. Key slots carry a sync frame
 every cycle and are never shared.
 
 ## Dynamic response time

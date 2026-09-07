@@ -159,7 +159,8 @@ tests/           pytest + Hypothesis, tests/c/check_schedule.c
 - Dynamic frames use one frame ID each and every cycle; dynamic slot multiplexing is not modelled.
 - Propagation delay and precision enter only the slot and minislot sizing; the replay is
   nominal time without clock drift.
-- The v3.0 null-frame behaviour under slot multiplexing is an assumption (unassigned cycles silent).
+- The v3.0 null-frame rule for cycles of a shared slot that no node is configured for is not
+  modelled: the load counts every cycle of a used slot as busy, an upper bound under any rule.
 - The CAN figures are analytical worst cases; no SocketCAN measurement.
 
 ## References

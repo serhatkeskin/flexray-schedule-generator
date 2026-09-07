@@ -2,8 +2,10 @@
 
 Busy time counts what is on the wire. A node that owns a static slot sends a null frame in
 every cycle where it has no frame to send (v2.1 section 9.3.2.1.1), so under v2.1 an owned
-slot is busy in all 64 cycles. Under v3.0 slot multiplexing, cycles nobody is configured for
-are assumed silent, except the key slots, which carry a sync frame every cycle.
+slot is busy in all 64 cycles. Under v3.0 slot multiplexing several nodes share a slot and
+the null-frame rule for cycles none of them is configured for is not modelled; every cycle of
+a used slot is counted busy there too. A slot carries at most one frame per cycle and
+channel, so this is an upper bound whatever the rule is.
 """
 
 from __future__ import annotations
@@ -57,20 +59,15 @@ def channel_loads(schedule: Schedule) -> list[ChannelLoad]:
     for channel in cluster.channels:
         owned: set[int] = set(schedule.key_slots.values())
         assigned = 0
-        busy_masks: dict[int, int] = dict.fromkeys(owned, (1 << CYCLE_COUNT) - 1)
         payload = 0.0
         for trig in schedule.triggerings:
             if channel not in trig.channels:
                 continue
             owned.add(trig.slot)
             assigned += len(trig.cycles())
-            busy_masks[trig.slot] = busy_masks.get(trig.slot, 0) | trig.mask
             used = schedule.frames[trig.frame].used_bytes
             payload += used * len(trig.cycles()) / (CYCLE_COUNT * cluster.cycle_us * 1e-6)
-        if cluster.protocol == "2.1":
-            busy = len(owned) * CYCLE_COUNT
-        else:
-            busy = sum(bin(mask).count("1") for mask in busy_masks.values())
+        busy = len(owned) * CYCLE_COUNT
         dynamic_busy = 0.0
         minislots = 0
         for frame in schedule.dynamic_frames:

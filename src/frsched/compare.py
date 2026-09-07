@@ -48,7 +48,9 @@ def compare(schedule: Schedule, buses: Sequence[Bus] = DEFAULT_BUSES) -> list[Co
                 channel.load,
                 payload_bits / wire if wire else 0.0,
                 payload_bits / 1000,
-                "null frames in owned slots count as busy" if cluster.protocol == "2.1" else "",
+                "null frames in owned slots count as busy"
+                if cluster.protocol == "2.1"
+                else "every cycle of a used slot counts as busy (upper bound)",
             )
         )
     return rows
